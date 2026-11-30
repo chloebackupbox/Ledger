@@ -42,12 +42,12 @@ var EXP = [
   { name: '彈性開支', ic: 29, cats: [
     ['購物 Shopping', 29, [['網購', 'n34'], ['衫褲鞋袋', 52], ['電子電器', 64], ['其他購物', 33]]],
     ['美容 Beauty', 119, [['頭髮', 'n4'], ['護膚化妝', 9], ['美甲', 'n5'], ['療程', 'n6']]],
-    ['興趣娛樂 Leisure', 81, [['跳舞堂費', 'n37'], ['表演', 99], ['電影', 110], ['運動', 14], ['訂閱', 97], ['進修', 23]]],
+    ['興趣娛樂 Leisure', 81, [['跳舞堂費', 'n37'], ['表演', 99], ['睇戲', 110], ['運動', 14], ['訂閱', 97], ['進修', 23]]],
     ['人情社交 Social', 10, [['聚會請客', 'n38'], ['禮物', 67], ['紅白事', 84]]],
     ['旅行 Travel', 114, [['機票', 114], ['酒店', 'n7'], ['外遊消費', 94], ['旅遊保險', 109]]]
   ] },
   { name: '其他', ic: 0, cats: [
-    ['共同生活 Shared', 'n16', [['出街食飯', 'n36'], ['外賣', 96], ['買餸超市', 95], ['家居日用', 'n15'], ['娛樂旅行', 114], ['代BB付', 'n14']]],
+    ['共同生活 Shared', 'n16', [['出街食飯', 'n36'], ['睇戲', 110], ['外賣', 96], ['買餸超市', 95], ['家居日用', 'n15'], ['娛樂旅行', 114], ['代BB付', 'n14']]],
     ['債務還款 Debt', 2, [['渣打貸款', 'n27'], ['恒生分期', 'n23'], ['其他分期', 'n29']]],
     ['財務費用 Fees', 60, [['利息', 27], ['遲交費', 46], ['年費', 3], ['手續費', 60]]],
     ['公司代付 Company', 5, [['交通', 6], ['飲食', 115], ['物資活動', 'n39'], ['其他', 5]]],
@@ -84,6 +84,12 @@ function blank() {
 }
 var S = blank();
 try { var raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch (e) {}
+// 通勤次序：朝早港鐵→巴士、夜晚巴士→港鐵（未設過就用呢個）
+if (S.commute && !S.commute.amFirst) { S.commute.amFirst = 'mtr'; S.commute.pmFirst = 'bus'; }
+// 舊分類改名：電影 → 睇戲
+S.records.forEach(function (r) { if (r.sub === '電影') r.sub = '睇戲'; });
+S.recent = (S.recent || []).map(function (k) { return k === '興趣娛樂 Leisure|電影' ? '興趣娛樂 Leisure|睇戲' : k; });
+Object.keys(S.learned || {}).forEach(function (k) { var v = S.learned[k]; if (v && v[1] === '電影') v[1] = '睇戲'; });
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('儲存失敗：手機空間唔夠？'); } }
 function nid() { return S.nextId++; }
 if (navigator.storage && navigator.storage.persist) { try { navigator.storage.persist(); } catch (e) {} }
@@ -185,7 +191,7 @@ function saveForm() {
   if (fxo) r.fx = fxo; if (est) r.est = true;
   var old = null; S.records.forEach(function (x, i) { if (x.id === r.id) old = i; });
   if (old !== null) { var o = S.records[old]; if (o.src) r.src = o.src; if (o.mer) r.mer = o.mer; S.records[old] = r; } else S.records.push(r);
-  if (r.mer && r.cat) S.learned[r.mer.toLowerCase()] = [r.cat, r.sub];
+  if (r.type === 'exp' && r.cat) { var lk = (r.mer || r.note || '').trim().toLowerCase(); if (lk && lk.length <= 40 && lk.indexOf('八達通 · ') !== 0) S.learned[lk] = [r.cat, r.sub]; }
   if (f.type === 'exp') { var k = r.cat + '|' + r.sub; S.recent = [k].concat(S.recent.filter(function (x) { return x !== k; })).slice(0, 8); }
   S.lastAcct = r.acct;
   if (r.type === 'trf' && r.kind === '信用卡還款') { var ca = acctBy(r.to); if (ca && ca.due) S.cardPaid[ca.name] = nextDue(ca); }
@@ -242,23 +248,38 @@ function importKJ(text) {
 }
 
 // ---------- 八達通通勤估算 ----------
-function octGuess() {
-  var by = {}, g = {}; var C = S.commute || {};
+// 八達通：搭車一程通常有 2 筆（第二筆先係真正扣錢）→ 夾埋做一程
+function tmin(t) { return t ? (+t.slice(0, 2)) * 60 + (+t.slice(3, 5)) : -1; }
+function octTrips(split) {
+  split = split || {};
+  var by = {}, trips = [];
   S.octPend.forEach(function (o) { (by[o.date] = by[o.date] || []).push(o); });
+  Object.keys(by).sort().forEach(function (d) {
+    var arr = by[d].slice().sort(function (a, b) { return ((a.time || '') + p2(a.n || 0)) < ((b.time || '') + p2(b.n || 0)) ? -1 : 1; });
+    for (var i = 0; i < arr.length; i++) {
+      var a = arr[i], b = arr[i + 1];
+      var ok = S.octPair !== false && b && !split[b.id] && (!a.time || !b.time || (tmin(b.time) - tmin(a.time) >= 0 && tmin(b.time) - tmin(a.time) <= 120));
+      if (ok) { trips.push({ id: b.id, ids: [a.id, b.id], date: d, t0: a.time, time: b.time, pair: true }); i++; }
+      else trips.push({ id: a.id, ids: [a.id], date: d, t0: a.time, time: a.time, pair: false });
+    }
+  });
+  return trips;
+}
+function octGuess(trips) {
+  var g = {}, C = S.commute || {}, by = {};
+  trips.forEach(function (t) { (by[t.date] = by[t.date] || []).push(t); });
   Object.keys(by).forEach(function (d) {
     var dow = new Date(d + 'T00:00:00').getDay(); if (!C.on || dow === 0 || dow === 6) return;
-    var arr = by[d].slice(), bus = ['巴士', +C.bus || 0], mtr = ['港鐵', +C.mtr || 0];
-    var timed = arr.every(function (o) { return o.time; });
-    if (timed) {
-      arr.sort(function (a, b) { return a.time < b.time ? -1 : 1; });
+    var arr = by[d], bus = ['巴士', +C.bus || 0], mtr = ['港鐵', +C.mtr || 0];
+    var AM = C.amFirst === 'bus' ? [bus, mtr] : [mtr, bus], PM = C.pmFirst === 'mtr' ? [mtr, bus] : [bus, mtr];
+    if (arr.every(function (t) { return t.t0; })) {
       var am = 0, pm = 0;
-      arr.forEach(function (o) { var h = +o.time.slice(0, 2) + (+o.time.slice(3)) / 60;
-        if (h >= 7 && h < 10) { var q = [bus, mtr][am++]; if (q) g[o.id] = q; }
-        else if (h >= 17 && h < 21) { var q2 = [bus, mtr][pm++]; if (q2) g[o.id] = q2; } });
+      arr.forEach(function (t) { var h = tmin(t.t0) / 60;
+        if (h >= 7 && h < 10) { var q = AM[am++]; if (q) g[t.id] = q; }
+        else if (h >= 17 && h < 21) { var q2 = PM[pm++]; if (q2) g[t.id] = q2; } });
     } else {
-      // 冇時間：當日頭兩筆當返工（巴士→港鐵）；有 4 筆或以上，最後兩筆當放工
-      if (arr[0]) g[arr[0].id] = bus; if (arr[1]) g[arr[1].id] = mtr;
-      if (arr.length >= 4) { g[arr[arr.length - 2].id] = bus; g[arr[arr.length - 1].id] = mtr; }
+      if (arr[0]) g[arr[0].id] = AM[0]; if (arr[1]) g[arr[1].id] = AM[1];
+      if (arr.length >= 4) { g[arr[arr.length - 2].id] = PM[0]; g[arr[arr.length - 1].id] = PM[1]; }
     }
   });
   return g;
@@ -365,7 +386,7 @@ function isDaily(r) { return r.type === 'exp' && ['住屋 Home', '債務還款 D
 function todos() {
   var todo = [];
   if (S.accounts.length && !S.gUrl && S.lastKJ !== today()) todo.push(['匯入今日捷徑記錄', 'Apple Pay 已經自動記低，揀 kuaiji.txt 就入晒', '匯入', 'kj', false]);
-  if (S.octPend.length) todo.push(['補 ' + S.octPend.length + ' 筆八達通', '一頁填晒，通勤會自動估', '補', 'oct', true]);
+  if (S.octPend.length) { var otr = octTrips(); todo.push(['補 ' + otr.length + ' 程八達通', S.octPend.length + ' 筆記錄 · 一程 2 筆已夾埋，通勤會自動估', '補', 'oct', true]); }
   var pend = S.records.filter(function (r) { return r.pend; });
   if (pend.length) todo.push(['確認 ' + pend.length + ' 筆捷徑記錄', pend.some(function (r) { return !r.cat; }) ? '有新商戶要揀分類' : '每筆一撳 ✓', '睇', 'pend', pend.some(function (r) { return !r.cat; })]);
   S.accounts.forEach(function (a) {
@@ -423,7 +444,7 @@ function viewHome() {
     (td.length ? td.map(function (t) { return '<div class="todo"><i class="dot" style="background:' + (t[4] ? '#E0604F' : '#D9B48A') + '"></i><span class="grow"><span class="t1s">' + esc(t[0]) + '</span><span class="t3">' + esc(t[1]) + '</span></span><button type="button" class="btn pillb tap" data-a="todo" data-x="' + esc(t[3]) + '">' + t[2] + '</button></div>'; }).join('')
       : '<p class="okline">今日冇嘢要做 ✓</p>') + '</section>';
   var all = sortRecs(S.records.slice()), rec = all.slice(0, 3);
-  h += '<section class="card fu d3"><div class="hd"><h3>最近記錄</h3><button type="button" class="btn soft pillb tap" data-a="tab" data-x="search">搜尋</button></div>' +
+  h += '<section class="card fu d3"><div class="hd"><h3>最近記錄</h3><span class="btns"><button type="button" class="btn soft pillb tap" data-a="sheet" data-x="reconPick">對數</button><button type="button" class="btn soft pillb tap" data-a="tab" data-x="search">搜尋</button></span></div>' +
     (rec.length ? rec.map(function (r) { return recRow(r, true); }).join('') + (all.length > 3 ? '<button type="button" class="lnk center" data-a="tab" data-x="cal">睇晒 ' + all.length + ' 筆</button>' : '') : '<p class="t2">仲未有記錄，撳下面 ＋ 記第一筆</p>') + '</section>';
   return h + '</div>';
 }
@@ -549,7 +570,7 @@ function viewMore() {
     ['搜尋記錄', '用商戶、分類、帳戶或者金額搵', 37, 'tab:search'],
     ['捷徑自動入數', S.gUrl ? 'Google 同步已開' + (S.lastSync ? ' · 上次 ' + S.lastSync.slice(5, 16).replace('T', ' ') : '') : '設定 Google 同步', 'n44', 'sheet:google'],
     ['匯入捷徑記錄', '揀 kuaiji.txt 或者貼上文字', 89, 'sheet:kj'],
-    ['八達通通勤規律', '平日巴士 ' + fmt(S.commute.bus) + ' → 港鐵 ' + fmt(S.commute.mtr) + (S.commute.on ? '' : '（已關）'), 'n30', 'sheet:commute'],
+    ['八達通通勤規律', '朝早' + (S.commute.amFirst === 'bus' ? '巴士→港鐵' : '港鐵→巴士') + '、夜晚' + (S.commute.pmFirst === 'mtr' ? '港鐵→巴士' : '巴士→港鐵') + ' · 巴士 ' + fmt(S.commute.bus) + '、港鐵 ' + fmt(S.commute.mtr) + (S.commute.on ? '' : '（已關）'), 'n30', 'sheet:commute'],
     ['備份資料', S.lastBackup ? '上次 ' + S.lastBackup + ' · 建議每月 26 號做' : '仲未備份過 · 建議每月 26 號做', 'n19', 'backup'],
     ['匯入設定檔／還原備份', '揀 .json 檔', 38, 'sheet:file'],
     ['你嘅名', S.name || '未設', 71, 'sheet:name'],
@@ -585,13 +606,15 @@ function viewAdd() {
     '<div class="amtline"><input id="amtIn" class="amt-in" ' + (f.kp ? 'readonly' : '') + ' type="' + (f.kp ? 'text' : 'number') + '" inputmode="decimal" placeholder="0" value="' + esc(f.amt) + '" data-f="f.amt"><button type="button" class="kpbtn ' + (f.kp ? 'on' : '') + '" data-a="fflip" data-x="kp" aria-label="計數機" aria-pressed="' + f.kp + '">🧮</button></div>';
   if (f.kp) { var calc = /[+\-]/.test(String(f.amt).replace(/^-/, '')) ? '= ' + fmt(evalAmt(f.amt)) : ''; h += '<div class="t2 calc">' + calc + '</div><div class="kp">' + ['7', '8', '9', '⌫', '4', '5', '6', '+', '1', '2', '3', '−', '.', '0', 'C', '✓'].map(function (k) { return '<button type="button" data-a="kp" data-x="' + k + '">' + k + '</button>'; }).join('') + '</div>'; }
   if (f.fx) h += '<div class="chips">' + CURS.map(function (c) { return '<button type="button" class="chip ' + (c === f.cur ? 'on' : '') + '" data-a="fset" data-x="cur=' + c + '">' + c + '</button>'; }).join('') + '</div><label class="t2">卡實際扣幾多港幣' + (S.fxRate[f.cur] ? '（未知可以留空，用上次匯率 ' + S.fxRate[f.cur] + ' 估）' : '') + '<input class="in" type="number" inputmode="decimal" placeholder="例如 785.40" value="' + esc(f.hkd) + '" data-f="f.hkd"></label>';
-  if (f.type !== 'trf') h += '<label class="t2">商戶／備註<input class="in" type="text" value="' + esc(f.note) + '" data-f="f.note" placeholder="例如：iHerb、Keeta、Shell"></label>';
+  if (f.type !== 'trf') h += '<label class="t2">商戶／備註<input class="in" type="text" value="' + esc(f.note) + '" data-f="f.note" data-rc="1" placeholder="例如：iHerb、Keeta、Shell"></label>';
   h += '</section>';
   // 分類
   if (f.type === 'exp') {
     h += '<section class="card">';
     if (f.step === 'done' && f.cat) h += '<div class="acrow">' + ic(catIc(f.cat, f.sub), 44) + '<span class="grow"><span class="t3">分類</span><span class="t1s">' + esc(zh(f.cat)) + ' › ' + esc(f.sub) + '</span></span><button type="button" class="btn soft pillb" data-a="fset" data-x="step=grp">更改</button></div>';
     else {
+      var sg = f.step === 'grp' && f.note ? guessCat(f.note) : null;
+      if (sg) h += '<span class="t3">「' + esc(f.note) + '」上次記咗做</span><div class="chips"><button type="button" class="achip on" data-a="pickCat" data-x="' + esc(sg[0] + '|' + sg[1]) + '">' + ic(catIc(sg[0], sg[1]), 28) + esc(zh(sg[0])) + ' › ' + esc(sg[1]) + ' ✓ 一樣</button></div>';
       if (S.recent.length && f.step === 'grp') h += '<span class="t3">最近用過</span><div class="chips">' + S.recent.slice(0, 6).map(function (k) { var p = k.split('|'); return '<button type="button" class="achip" data-a="pickCat" data-x="' + esc(k) + '">' + ic(catIc(p[0], p[1]), 28) + esc(zh(p[0])) + ' › ' + esc(p[1]) + '</button>'; }).join('') + '</div>';
       if (f.step === 'grp') h += '<span class="t3">揀類別</span><div class="grid3">' + EXP.map(function (g, i) { return '<button type="button" class="gtile tap" style="background:' + GBG[i] + '" data-a="fset" data-x="grp=' + i + '">' + ic(g.ic, 56) + '<b>' + g.name + '</b><span>' + GDESC[i] + '</span></button>'; }).join('') + '</div>';
       if (f.step === 'cat') h += '<button type="button" class="lnk" data-a="fset" data-x="step=grp">‹ ' + EXP[f.grp].name + '</button><div class="grid4">' + EXP[f.grp].cats.map(function (c) { return '<button type="button" class="ctile tap" data-a="fset" data-x="cat=' + esc(c[0]) + '">' + ic(c[1], 44) + '<span>' + esc(zh(c[0])) + '</span></button>'; }).join('') + '</div>';
@@ -609,18 +632,22 @@ function viewAdd() {
   return h + '</div>';
 }
 function sheetOct() {
-  var g = octGuess(), h = '<p class="t2">平日返工放工已按通勤規律估好（標「估」），啱就直接撳儲存。</p>';
-  S.octPend.slice().sort(function (a, b) { return (a.date + a.time + a.n) < (b.date + b.time + b.n) ? -1 : 1; }).forEach(function (o) {
-    var v = U.sheet.v[o.id] || (g[o.id] ? { place: g[o.id][0], amt: String(g[o.id][1]), guess: true } : { place: '', amt: '' });
-    h += '<div class="octrow"><div class="t1">' + md(o.date) + '（' + wd(o.date) + '）' + (o.time ? ' ' + o.time : ' 第 ' + o.n + ' 筆') + (v.guess ? ' <i class="est">估</i>' : '') + '</div>' +
-      '<div class="chips">' + OCTP.map(function (p) { return '<button type="button" class="chip ' + (p[0] === v.place ? 'on' : '') + '" data-a="octPlace" data-x="' + o.id + '|' + p[0] + '">' + p[0] + '</button>'; }).join('') + '</div>' +
-      '<div class="two"><input class="in" type="number" inputmode="decimal" placeholder="金額" value="' + esc(v.amt) + '" data-f="sheet.v.' + o.id + '.amt" data-init="' + esc(JSON.stringify(v)) + '" aria-label="金額"><button type="button" class="btn sm ghost" data-a="octDel" data-x="' + o.id + '">唔記（錯誤記錄）</button></div></div>';
+  var sp = U.sheet.split || (U.sheet.split = {}), trips = octTrips(sp), g = octGuess(trips);
+  var h = '<p class="t2">搭車一程有 2 筆記錄，已經夾埋做一程（第二筆先係真正扣錢）。平日返工放工已按通勤規律估好（標「估」），啱就直接撳儲存。</p>';
+  h += '<button type="button" class="chk ' + (S.octPair !== false ? 'on' : '') + '" role="checkbox" aria-checked="' + (S.octPair !== false) + '" data-a="octPairT"><i>' + (S.octPair !== false ? '✓' : '') + '</i>每 2 筆夾埋當一程</button>';
+  trips.forEach(function (t) {
+    var v = U.sheet.v[t.id] || (g[t.id] ? { place: g[t.id][0], amt: String(g[t.id][1]), guess: true } : { place: '', amt: '' });
+    var when = t.pair ? (t.t0 && t.time ? t.t0 + ' → ' + t.time : '2 筆夾埋') : (t.time || '1 筆');
+    h += '<div class="octrow"><div class="hd"><span class="t1s">' + md(t.date) + '（' + wd(t.date) + '）' + when + (v.guess ? ' <i class="est">估</i>' : '') + '</span>' +
+      (t.pair ? '<button type="button" class="lnk" data-a="octSplit" data-x="' + t.id + '">拆開</button>' : '') + '</div>' +
+      '<div class="chips">' + OCTP.map(function (p) { return '<button type="button" class="chip ' + (p[0] === v.place ? 'on' : '') + '" data-a="octPlace" data-x="' + t.id + '|' + p[0] + '">' + p[0] + '</button>'; }).join('') + '</div>' +
+      '<div class="two"><input class="in" type="number" inputmode="decimal" placeholder="金額" value="' + esc(v.amt) + '" data-f="sheet.v.' + t.id + '.amt" data-init="' + esc(JSON.stringify(v)) + '" aria-label="金額"><button type="button" class="btn pillb ghost" data-a="octDel" data-x="' + t.ids.join(',') + '">唔記</button></div></div>';
   });
   h += '<button type="button" class="btn big" data-a="octSave">儲存已填嘅</button>';
   var oct = S.accounts.filter(function (a) { return a.type === 'octopus'; })[0];
   if (oct) {
     var b = bal(oct.name);
-    h += '<div class="box"><b>對八達通餘額</b><p class="t2">' + (oct.openDate ? 'App 計應該剩 ' + fmt(b) + '（未計上面未儲存嘅）' : '要先喺帳戶設八達通開始銀碼') + '</p><div class="two"><input class="in" type="number" inputmode="decimal" placeholder="八達通 App 顯示嘅餘額" data-f="sheet.octBal" value="' + esc(U.sheet.octBal || '') + '" aria-label="八達通 App 餘額"><button type="button" class="btn sm" data-a="octBal">對數</button></div>' + (U.sheet.octMsg ? '<p class="t1">' + esc(U.sheet.octMsg) + '</p>' : '') + '</div>';
+    h += '<div class="box"><b>對八達通餘額</b><p class="t2">' + (oct.openDate ? 'App 計應該剩 ' + fmt(b) + '（未計上面未儲存嘅）' : '要先喺帳戶設八達通開始銀碼') + '</p><div class="two"><input class="in" type="number" inputmode="decimal" placeholder="八達通 App 顯示嘅餘額" data-f="sheet.octBal" value="' + esc(U.sheet.octBal || '') + '" aria-label="八達通 App 餘額"><button type="button" class="btn pillb" data-a="octBal">對數</button></div>' + (U.sheet.octMsg ? '<p class="t1s">' + esc(U.sheet.octMsg) + '</p>' : '') + '</div>';
   }
   return h;
 }
@@ -674,9 +701,10 @@ function sheetFile() {
     '<label class="btn big filebtn">揀 .json 檔<input type="file" accept=".json,application/json" data-file="json" hidden></label>';
 }
 function sheetCommute() {
-  var C = S.commute;
-  return '<p class="t2">平日朝早 7–10 點、夜晚 5–9 點：第一筆當巴士、第二筆當港鐵。捷徑冇記時間嘅話，用當日頭兩筆當返工、最後兩筆當放工。</p>' +
+  var C = S.commute, ord = function (k, cur) { return '<div class="chips">' + [['mtr', '港鐵 → 巴士'], ['bus', '巴士 → 港鐵']].map(function (o) { return '<button type="button" class="chip ' + (cur === o[0] ? 'on' : '') + '" data-a="commuteOrd" data-x="' + k + '=' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>'; };
+  return '<p class="t2">平日朝早 7–10 點、夜晚 5–9 點會按下面次序自動估。捷徑冇記時間嘅話，用當日頭兩程當返工、最後兩程當放工。</p>' +
     '<button type="button" class="chk ' + (C.on ? 'on' : '') + '" role="checkbox" aria-checked="' + C.on + '" data-a="commuteOn"><i>' + (C.on ? '✓' : '') + '</i>自動估通勤金額</button>' +
+    '<span class="t2">朝早返工</span>' + ord('amFirst', C.amFirst || 'mtr') + '<span class="t2">夜晚放工</span>' + ord('pmFirst', C.pmFirst || 'bus') +
     '<div class="two"><label class="t2">巴士車費<input class="in" type="number" inputmode="decimal" value="' + esc(C.bus) + '" data-f="sheet.bus"></label><label class="t2">港鐵車費<input class="in" type="number" inputmode="decimal" value="' + esc(C.mtr) + '" data-f="sheet.mtr"></label></div>' +
     '<button type="button" class="btn big" data-a="commuteSave">儲存</button>';
 }
@@ -691,7 +719,21 @@ function sheetGoogle() {
     '<button type="button" class="btn big" data-a="googleSave">儲存並試同步</button>' +
     (S.gUrl ? '<button type="button" class="btn ghost big" data-a="googleSync">即刻同步</button><button type="button" class="btn ghost big" data-a="googleOff">停用 Google 同步</button>' : '');
 }
+function sheetReconPick() {
+  var h = '<p class="t2">揀要對數嘅帳戶。信用卡用月結單結欠，其他用銀行或者 App 顯示嘅結餘。</p>';
+  ATYPES.forEach(function (t) {
+    var as = S.accounts.filter(function (a) { return a.type === t[0]; }); if (!as.length) return;
+    h += '<span class="t3">' + t[1] + '</span>';
+    as.forEach(function (a) {
+      var r = S.recon[a.name], meta = a.openDate ? 'App 計 ' + fmt(bal(a.name)) : '未設開始銀碼';
+      if (r) meta += ' · ' + (Math.abs(r.diff) < 0.005 ? '✓ ' + md(r.at) + ' 啱數' : '⚠ ' + md(r.at) + ' 差 ' + fmt(r.diff));
+      h += '<button type="button" class="rrow tap" data-a="sheet" data-x="recon:' + esc(a.name) + '">' + ic(a.ic, 36) + '<span class="grow"><span class="t1s">' + esc(a.name) + '</span><span class="t3">' + esc(meta) + '</span></span><span class="chev">›</span></button>';
+    });
+  });
+  return h;
+}
 var SHEETS = {
+  reconPick: function () { return ['對數：揀帳戶', sheetReconPick()]; },
   oct: function () { return ['補八達通', sheetOct()]; },
   pend: function () { return ['待確認', sheetPend()]; },
   recon: function () { return ['對數：' + U.sheet.acct, sheetRecon()]; },
@@ -740,7 +782,8 @@ var A = {
   flipU: function (x) { U[x] = !U[x]; render(); },
   voice: function () { U.f.vhint = parseVoice(U.f.voice); render(); },
   sheet: function (x) {
-    if (x === 'file' || x === 'kj' || x === 'oct' || x === 'pend' || x === 'commute') return openSheet(x, { v: {}, bus: S.commute.bus, mtr: S.commute.mtr });
+    if (x === 'file' || x === 'kj' || x === 'oct' || x === 'pend' || x === 'commute') return openSheet(x, { v: {}, split: {}, bus: S.commute.bus, mtr: S.commute.mtr });
+    if (x === 'reconPick') return openSheet('reconPick', {});
     if (x === 'google') return openSheet('google', { url: S.gUrl, key: S.gKey });
     if (x === 'acctNew') return openSheet('acct', { isNew: true, a: { name: '', type: 'card', ic: 'n29', open: '', openDate: today(), stmt: '', due: '', wallet: '' } });
     if (x.indexOf('acct:') === 0) { var a = acctBy(x.slice(5)); return openSheet('acct', { isNew: false, a: Object.assign({ oldName: a.name }, a) }); }
@@ -790,23 +833,26 @@ var A = {
   editPool: function () { openSheet('num', { title: '自己使：每月金額', label: '金額（用唔晒會累積落下個月）', v: S.selfBase || '', save: function (v) { S.selfBase = r2(evalAmt(v)); } }); },
   numSave: function () { U.sheet.save(U.sheet.v); save(); U.sheet = null; toast('已更新'); },
   octPlace: function (x) {
-    var p = x.split('|'), id = p[0], pl = p[1], g = octGuess(); var cur = U.sheet.v[id] || (g[id] ? { place: g[id][0], amt: String(g[id][1]) } : { amt: '' });
+    var p = x.split('|'), id = p[0], pl = p[1], g = octGuess(octTrips(U.sheet.split)); var cur = U.sheet.v[id] || (g[id] ? { place: g[id][0], amt: String(g[id][1]) } : { amt: '' });
     cur = Object.assign({}, cur, { place: pl, guess: false });
     if (!cur.amt && pl === '巴士') cur.amt = String(S.commute.bus || ''); if (!cur.amt && pl === '港鐵') cur.amt = String(S.commute.mtr || '');
     U.sheet.v[id] = cur; render();
   },
-  octDel: function (x) { if (!confirm('呢筆八達通當冇發生（例如捷徑重複觸發）？')) return; S.octPend = S.octPend.filter(function (o) { return o.id !== +x; }); save(); render(); },
+  octDel: function (x) { if (!confirm('呢程八達通唔記（例如捷徑重複觸發）？')) return; var ids = String(x).split(',').map(Number); S.octPend = S.octPend.filter(function (o) { return ids.indexOf(o.id) < 0; }); save(); render(); },
+  octSplit: function (x) { U.sheet.split[x] = true; render(); },
+  octPairT: function () { S.octPair = S.octPair === false; save(); U.sheet.split = {}; U.sheet.v = {}; render(); },
   octSave: function () {
-    var g = octGuess(), oct = S.accounts.filter(function (a) { return a.type === 'octopus'; })[0], n = 0;
+    var trips = octTrips(U.sheet.split), g = octGuess(trips), oct = S.accounts.filter(function (a) { return a.type === 'octopus'; })[0], n = 0, done = [];
     if (!oct) return toast('先加一個「八達通」類型帳戶');
-    S.octPend = S.octPend.filter(function (o) {
-      var v = U.sheet.v[o.id] || (g[o.id] ? { place: g[o.id][0], amt: String(g[o.id][1]) } : null);
-      var amt = v ? evalAmt(v.amt) : 0; if (!(amt > 0)) return true;
+    trips.forEach(function (t) {
+      var v = U.sheet.v[t.id] || (g[t.id] ? { place: g[t.id][0], amt: String(g[t.id][1]) } : null);
+      var amt = v ? evalAmt(v.amt) : 0; if (!(amt > 0)) return;
       var pl = OCTP.filter(function (p) { return p[0] === (v.place || '其他'); })[0] || OCTP[5];
-      S.records.push({ id: nid(), date: o.date, type: 'exp', amt: amt, acct: oct.name, cat: pl[1], sub: pl[2], note: '八達通 · ' + (v.place || '其他'), src: 'oct', time: o.time });
-      n++; return false;
+      S.records.push({ id: nid(), date: t.date, type: 'exp', amt: amt, acct: oct.name, cat: pl[1], sub: pl[2], note: '八達通 · ' + (v.place || '其他'), src: 'oct', time: t.time });
+      done = done.concat(t.ids); n++;
     });
-    save(); var left = S.octPend.length; U.sheet.v = {}; if (!left) U.sheet = null; toast('已記 ' + n + ' 筆八達通' + (left ? '，仲有 ' + left + ' 筆' : ''));
+    S.octPend = S.octPend.filter(function (o) { return done.indexOf(o.id) < 0; });
+    save(); var left = octTrips(U.sheet.split).length; U.sheet.v = {}; if (!left) U.sheet = null; toast('已記 ' + n + ' 程八達通' + (left ? '，仲有 ' + left + ' 程' : ''));
   },
   octBal: function () { var oct = S.accounts.filter(function (a) { return a.type === 'octopus'; })[0]; var v = parseFloat(U.sheet.octBal); if (!oct.openDate) { U.sheet.octMsg = '先設八達通開始銀碼'; return render(); } if (isNaN(v)) return toast('請輸入餘額');
     var d = r2(v - bal(oct.name)); S.recon[oct.name] = { diff: d, at: today() }; save(); U.sheet.octMsg = Math.abs(d) < 0.005 ? '✓ 啱數' : '差 ' + fmt(d) + (d < 0 ? '：可能仲有 ' + fmt(-d) + ' 未記' : '：可能記多咗'); render(); },
@@ -830,6 +876,7 @@ var A = {
   },
   acctDel: function () { var nm = U.sheet.a.oldName, used = S.records.some(function (r) { return r.acct === nm || r.to === nm; }); if (used) return toast('有記錄用緊呢個帳戶，刪唔到；可以改名'); if (!confirm('刪除 ' + nm + '？')) return; S.accounts = S.accounts.filter(function (a) { return a.name !== nm; }); save(); U.sheet = null; render(); },
   kjPaste: function () { U.sheet.msg = importKJ(U.sheet.text || ''); render(); },
+  commuteOrd: function (x) { var p = x.split('='); S.commute[p[0]] = p[1]; save(); render(); },
   commuteOn: function () { S.commute.on = !S.commute.on; save(); render(); },
   commuteSave: function () { S.commute.bus = r2(evalAmt(U.sheet.bus)); S.commute.mtr = r2(evalAmt(U.sheet.mtr)); save(); U.sheet = null; toast('已更新'); },
   googleSave: function () { var u = String(U.sheet.url || '').trim(), k = String(U.sheet.key || '').trim(); if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)) return toast('網址要係 https://script.google.com/… 開頭'); if (!k) return toast('請填密碼'); S.gUrl = u; S.gKey = k; save(); U.sheet = null; render(); gsync(true); },
