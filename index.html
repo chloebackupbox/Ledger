@@ -152,11 +152,36 @@ label.t2{display:flex;flex-direction:column;gap:4px}
 .icx36{width:36px;height:36px;flex:none}.icx28{width:28px;height:28px;flex:none}.icx44{width:44px;height:44px;flex:none}.icx56{width:56px;height:56px;flex:none}
 .btns{display:flex;gap:6px}
 .chev{color:var(--mut);font-size:18px}
+.mk{flex:none;min-width:38px;height:28px;border-radius:999px;background:var(--soft);color:#7E443C;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 8px}
+.mk.sell{background:#EEF4EA;color:var(--pos)}.mk.div{background:#FBEBC8;color:#8A6416}
+.tagp.neg{color:var(--neg)}.tagp.pos{color:var(--pos)}
+.swap{position:absolute;right:14px;top:calc(env(safe-area-inset-top) + 10px);display:flex;gap:2px;padding:3px;border-radius:999px;z-index:2}
+.swap button{border:none;background:none;border-radius:999px;padding:7px 14px;font-size:13px;font-weight:700;color:#5E4B42;min-height:34px}
+.swap button.on{background:#A35C52;color:#fff}
+.invhd{display:flex;justify-content:space-between;align-items:flex-end;position:relative}.invhd .swap{position:static;background:#F1E4DB;border:none}
+.money.inv{margin-top:0;gap:4px}
+.ud{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #F6EEE8}
+.udn{width:84px;flex:none;font-size:13px;font-weight:700;display:flex;flex-direction:column}.udn i{font-style:normal;font-weight:400;font-size:11px;color:var(--mut)}
+.udb{display:block;flex:1;position:relative;height:14px}.udz{display:block;position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:#D8C7BC}
+.udbar{display:block;position:absolute;top:2px;height:10px;border-radius:999px}.udbar.up{background:#8DB07F}.udbar.dn{background:#E0897A}
+.udv{width:86px;flex:none;text-align:right;font-size:13px;font-weight:700;display:flex;flex-direction:column}.udv i{font-style:normal;font-size:11px;font-weight:500}
+.alloc{display:flex;height:14px;border-radius:999px;overflow:hidden;margin:4px 0 6px}.alloc i{display:block;height:100%}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:middle}
+.tv.neg{color:var(--neg)}.tv.pos{color:var(--pos)}
+.alert{width:100%;text-align:left;border:1px solid #F0DDB5;background:#FBF1DC;color:#8A5A1A;border-radius:14px;padding:10px 12px;font-size:13px;font-weight:600}
+.mini3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px;position:relative}.mini3 span{display:flex;flex-direction:column;background:#FBF4EF;border-radius:12px;padding:7px 8px}.mini3 i{font-style:normal;font-size:10.5px;color:var(--mut)}.mini3 b{font-size:13.5px}
+.money.inv .lnk{align-self:flex-start;padding:4px 0;position:relative}.dtl{display:flex;flex-direction:column;gap:3px;position:relative}
+.kv.sub{padding-left:10px;font-size:12px;color:var(--mut)}
+.hrow{display:flex;align-items:center;gap:10px;padding:9px 0;border:none;border-top:1px solid #F6EEE8;background:none;width:100%;text-align:left;min-height:56px}
+.hl{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.hl .nm{font-weight:400;color:var(--mut);font-size:12.5px}
+.hr{width:118px;flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:11.5px;font-weight:700}.hr b{font-size:14px}
+.udb.sm{display:block;flex:none;width:100%;height:10px;margin:2px 0}.udb.sm .udbar{top:1px;height:8px}
+.center2{justify-content:center}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <noscript>要開 JavaScript 先用到。</noscript>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>
