@@ -150,7 +150,7 @@ A.oweTick = function (k) {
 var _formFromRec2 = formFromRec;
 formFromRec = function (r) {
   var f = _formFromRec2(r);
-  if (r.owe && r.owe.length) { f.oweOn = true; f.oweTouched = true; f.owe = r.owe.map(function (e) { return { k: e.k, who: e.who, amt: String(e.amt), got: !!e.got }; }); }
+  if (r.owe && r.owe.length) { f.oweOn = true; f.oweTouched = true; f.owe = r.owe.map(function (e) { return { k: e.k, who: e.who, amt: String(e.amt), got: !!e.got, chk: !!e.chk }; }); }
   if (r.settle) { f.settle = r.settle.slice(); f.settleOld = r.settle.slice(); }
   return f;
 };
@@ -163,7 +163,7 @@ saveForm = function () {
   if (f.type === 'exp' && f.oweOn) {
     var tot = f.fx ? (evalAmt(f.hkd) || 0) : evalAmt(f.amt);
     var list = (f.owe || []).filter(function (e) { return String(e.who || '').trim(); });
-    owe = list.map(function (e) { var a = evalAmt(e.amt); if (!a && list.length === 1) a = tot; return { k: e.k || oweKey(), who: String(e.who).trim(), amt: r2(a), got: !!e.got }; }).filter(function (e) { return e.amt > 0; });
+    owe = list.map(function (e) { var a = evalAmt(e.amt); if (!a && list.length === 1) a = tot; return { k: e.k || oweKey(), who: String(e.who).trim(), amt: r2(a), got: !!e.got, chk: !!e.chk }; }).filter(function (e) { return e.amt > 0; });
     if (tot && oweSum({ owe: owe }) > tot + 0.005) return toast('幫人畀嘅金額多過成筆支出');
   }
   if (f.type === 'inc' && OWE_INC.indexOf(f.cat) >= 0 && f.settle && f.settle.length) settle = f.settle.slice();
@@ -209,7 +209,7 @@ SHEETS.owe = function () {
   order.forEach(function (n) {
     var sum = by[n].reduce(function (s, x) { return s + (+x.e.amt || 0); }, 0);
     h += '<section class="card"><div class="hd"><h3>' + esc(n) + '</h3><b class="neg">' + fmt(sum) + '</b></div>' + by[n].map(function (x) {
-      return '<div class="kv"><span>' + md(x.r.date) + ' ' + esc(String(x.r.note || x.r.sub || '').slice(0, 26)) + '</span><span class="btns"><b>' + fmt(+x.e.amt) + '</b><button type="button" class="btn ghost pillb" data-a="oweGot" data-x="' + x.e.k + '">已收</button></span></div>'; }).join('') + '</section>';
+      return '<div class="kv"><span>' + md(x.r.date) + ' ' + esc(String(x.r.note || x.r.sub || '').replace('【待對數】', '').slice(0, 26)) + (x.e.chk ? ' <i class="est">待對數</i>' : '') + '</span><span class="btns"><b>' + fmt(+x.e.amt) + '</b><button type="button" class="btn ghost pillb" data-a="oweGot" data-x="' + x.e.k + '">已收</button></span></div>'; }).join('') + '</section>';
   });
   return ['未收返 ' + fmt(oweTotal()), h];
 };
@@ -224,6 +224,17 @@ A.oweGot = function (k) { if (!confirm('標示呢項已收（唔會記收入）�
   // 代 BB 畀：機票 ×2、American Eagle
   put(1014694, [['BB', 1034.3]]); put(1014755, [['BB', 1488.81]]); put(1014672, [['BB', 899]]);
   S.oweSeed = 1; save();
+})();
+
+// 公司代付：標「要收返」＋「待對數」（只做一次）
+(function () {
+  if (S.oweSeed2) return; var by = {}; S.records.forEach(function (r) { by[r.id] = r; });
+  [1014144, 1014379, 1014386, 1014395, 1014406].forEach(function (id) {
+    var r = by[id]; if (!r || r.type !== 'exp' || r.owe) return;
+    r.owe = [{ k: oweKey(), who: '公司', amt: r.amt, got: false, chk: true }];
+    if (String(r.note || '').indexOf('【待對數】') < 0) r.note = '【待對數】' + (r.note || '');
+  });
+  S.oweSeed2 = 1; save();
 })();
 
 render();
