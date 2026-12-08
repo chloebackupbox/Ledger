@@ -267,7 +267,7 @@ var P2F = {
   dep: { title: '定期存款', coll: 'deps', fields: [['name', '名稱', 'text', '例如：Mox 港元定期'], ['owner', '屬於', 'owner'], ['cur', '貨幣', 'cur'], ['principal', '本金（定期貨幣）', 'number'], ['rate', '年利率 %', 'number'], ['start', '開始日', 'date'], ['end', '到期日', 'date'], ['fx', '匯率（1 外幣 = ? 港幣，港幣定期唔使填）', 'number'], ['acct', '放喺邊個帳戶（到期利息、攞返錢用）', 'acct'], ['note', '備註', 'text']] },
   debt: { title: '貸款／分期', coll: 'debts', fields: [['name', '名稱', 'text', '例如：渣打 90k 貸款'], ['monthly', '每月供款', 'number'], ['rate', '實際年利率 %（唔知留空）', 'number'], ['left', '尚欠本金（唔知留空）', 'number'], ['leftAt', '尚欠本金係幾時嘅數', 'date'], ['end', '最後一期（月份）', 'month'], ['payAcct', '由邊個帳戶扣', 'acct'], ['note', '備註', 'text']] },
   fixed: { title: '每月固定支出', coll: 'fixed', fields: [['name', '名稱', 'text', '例如：管理費'], ['amt', '每月金額', 'number'], ['day', '每月幾號扣', 'number'], ['acct', '由邊個帳戶扣', 'acct'], ['cs', '分類', 'cat'], ['until', '幾時停（月份，留空 = 一直扣）', 'month']] },
-  fund: { title: '預留', coll: 'funds', fields: [['name', '名稱', 'text', '例如：整牙第 2 期'], ['target', '目標金額', 'number'], ['due', '幾時要用（月份）', 'month'], ['acct', '錢放喺邊個獨立帳戶', 'env'], ['deduct', '每月要留嘅錢喺「仲可以使」扣走？', 'yesno'], ['note', '備註', 'text']] }
+  fund: { title: '預留', coll: 'funds', fields: [['name', '名稱', 'text', '例如：整牙第 2 期'], ['target', '目標金額', 'number'], ['due', '幾時要用（月份）', 'month'], ['acct', '錢放喺邊個獨立帳戶', 'env'], ['deduct', '每月要留嘅錢喺「仲可以使」扣走？', 'yesno'], ['lump', '一筆過存（例如用花紅，到嗰個月先存）？', 'yesno2'], ['note', '備註', 'text']] }
 };
 function p2Form() {
   var s = U.sheet, sch = P2F[s.ek], o = s.o, h = '';
@@ -278,6 +278,7 @@ function p2Form() {
     else if (f[2] === 'acct') h += '<span class="t2">' + f[1] + '</span>' + acctChips(k, v);
     else if (f[2] === 'env') h += '<span class="t2">' + f[1] + '</span>' + acctChips(k, v, ['env']);
     else if (f[2] === 'yesno') h += '<span class="t2">' + f[1] + '</span><div class="chips">' + [['true', '扣'], ['false', '唔扣']].map(function (x) { return '<button type="button" class="chip ' + (String(v === '' ? 'true' : v) === x[0] ? 'on' : '') + '" data-a="p2set" data-x="' + k + '=' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    else if (f[2] === 'yesno2') h += '<span class="t2">' + f[1] + '</span><div class="chips">' + [['false', '每月儲'], ['true', '一筆過']].map(function (x) { return '<button type="button" class="chip ' + (String(v === '' ? 'false' : v) === x[0] ? 'on' : '') + '" data-a="p2set" data-x="' + k + '=' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
     else if (f[2] === 'cat') h += '<label class="t2">' + f[1] + '<select class="in" data-f="sheet.o.cs">' + expOptions(v) + '</select></label>';
     else h += '<label class="t2">' + f[1] + '<input class="in" type="' + f[2] + '"' + (f[2] === 'number' ? ' inputmode="decimal"' : '') + ' value="' + esc(v) + '" data-f="sheet.o.' + k + '"' + (f[3] ? ' placeholder="' + esc(f[3]) + '"' : '') + '></label>';
   });
@@ -308,7 +309,7 @@ A.p2Save = function () {
   ['principal', 'rate', 'fx', 'monthly', 'left', 'amt', 'target'].forEach(function (k) { if (k in o) o[k] = String(o[k]).trim() === '' ? null : r2(evalAmt(o[k])); });
   if (ek === 'dep' && !(o.principal > 0)) return toast('請填本金');
   if (ek === 'fixed') { if (!(o.amt > 0)) return toast('請填金額'); var cs = String(o.cs || '').split('|'); if (!cs[1]) return toast('請揀分類'); o.cat = cs[0]; o.sub = cs[1]; delete o.cs; o.day = Math.min(31, Math.max(1, +o.day || 1)); if (!o.acct) return toast('請揀帳戶'); }
-  if (ek === 'fund') { if (!(o.target > 0)) return toast('請填目標金額'); o.deduct = String(o.deduct) !== 'false'; }
+  if (ek === 'fund') { if (!(o.target > 0)) return toast('請填目標金額'); o.deduct = String(o.deduct) !== 'false'; o.lump = String(o.lump) === 'true'; }
   if (!o.id) { o.id = p2id(); if (ek === 'dep') o.status = 'open'; coll.push(o); }
   else { var i = coll.map(function (y) { return y.id; }).indexOf(o.id); var old = coll[i]; coll[i] = Object.assign({}, old, o); }
   save(); var back = s.back; U.sheet = null; if (back && SHEETS[back]) openSheet(back, {}); else render(); toast('已儲存');
@@ -401,7 +402,9 @@ function fundSaved(fd) { return fundTx(fd); }
 function fundNeed(fd, mk) {
   var start = mk + '-01', saved = fundTx(fd, start);
   if (fd.id === 'bday') { var cum = 0, need = 0; (S.bdays || []).map(function (b) { return [bdNext(b, start), +b.amt || 0]; }).sort(function (x, y) { return x[0] < y[0] ? -1 : 1; }).forEach(function (x) { cum += x[1]; need = Math.max(need, (cum - saved) / Math.max(1, monthsBetween(mk, mkOf(x[0])))); }); return r2(Math.max(0, need)); }
-  var left = Math.max(0, (+fd.target || 0) - saved); if (!left) return 0; var m = fd.due ? monthsBetween(mk, fd.due) : 12; return r2(left / Math.max(1, m));
+  var left = Math.max(0, (+fd.target || 0) - saved); if (!left) return 0;
+  if (fd.lump) return fd.due && mk >= fd.due ? r2(left) : 0; // 一筆過（例如花紅）：到嗰個月先要存
+  var m = fd.due ? monthsBetween(mk, fd.due) : 12; return r2(left / Math.max(1, m));
 }
 function fundMonthly(fd) { return fundNeed(fd, mkOf(today())); }
 function fundPaidIn(fd, mk) { var s = 0; S.records.forEach(function (r) { if (r.fund === fd.id && r.type === 'trf' && r.to === fd.acct && mkOf(r.date) === mk) s += r.amt; }); return r2(s); }
@@ -1048,4 +1051,103 @@ A.v26M = function (x) { U.sheet.mk = addM(U.sheet.mk || mkOf(today()), +x); rend
 A.v26Edit = function (id) { var keep = { name: U.sheet.name, mk: U.sheet.mk }; U.sheet = null; A.editRec(id); if (U.f) U.f.after = function () { openSheet('v26acct', keep); }; };
 var _viewAcctV26 = viewAcct;
 viewAcct = function () { return _viewAcctV26().replace(/data-a="sheet" data-x="acct:([^"]*)"/g, 'data-a="v26Acct" data-x="$1"').replace('<button type="button" class="btn soft big" data-a="sheet" data-x="acctNew">', '<p class="t3 center">撳帳戶名睇晒佢嘅記錄</p><button type="button" class="btn soft big" data-a="sheet" data-x="acctNew">'); };
+render();
+
+/* ===================== v27：揀帳戶少撳幾下 ===================== */
+// 1. 某類型得一個帳戶（例如現金、八達通），撳類型就直接揀埋
+var _fsetV27 = A.fset;
+A.fset = function (x) {
+  var i = x.indexOf('='), k = x.slice(0, i), v = x.slice(i + 1);
+  if ((k === 'atype' || k === 'ttype') && U.f) {
+    var field = k === 'atype' ? 'acct' : 'to', ex = k === 'ttype' ? U.f.acct : '';
+    var list = S.accounts.filter(function (a) { return a.type === v && a.name !== ex; });
+    if (list.length === 1) { U.f[k] = v; U.f[field] = list[0].name; if (field === 'acct') U.acctOpen = false; else U.toOpen = false; return render(); }
+  }
+  return _fsetV27(x);
+};
+// 2. 帳戶卡下面顯示最常用嘅 4 個帳戶，一撳就揀
+function freqAccts(field, f) {
+  var cnt = {}, n = 0;
+  for (var i = S.records.length - 1; i >= 0 && n < 300; i--) { var r = S.records[i]; if (r.type !== f.type) continue; var a = field === 'to' ? r.to : r.acct; if (a && acctBy(a)) { cnt[a] = (cnt[a] || 0) + 1; n++; } }
+  return Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).filter(function (a) { return field !== 'to' || a !== f.acct; }).slice(0, 4);
+}
+var _viewAddV27 = viewAdd;
+viewAdd = function () {
+  var h = _viewAddV27(), f = U.f; if (!f) return h;
+  [['acct', 'acctOpen'], ['to', 'toOpen']].forEach(function (p) {
+    if (p[0] === 'to' && f.type !== 'trf') return; if (U[p[1]]) return;
+    var q = freqAccts(p[0], f).filter(function (a) { return a !== f[p[0]]; }); if (!q.length) return;
+    var chips = '<div class="chips">' + q.map(function (a) { var ac = acctBy(a); return '<button type="button" class="achip" data-a="pickAcct" data-x="' + p[0] + '=' + esc(a) + '">' + ic(ac.ic, 28) + esc(a) + '</button>'; }).join('') + '</div>';
+    var key = 'data-a="flipU" data-x="' + p[1] + '"', at = h.indexOf(key); if (at < 0) return;
+    var end = h.indexOf('</section>', at); if (end < 0) return;
+    h = h.slice(0, end) + chips + h.slice(end);
+  });
+  return h;
+};
+var _pickAcctV27 = A.pickAcct;
+A.pickAcct = function (x) { var i = x.indexOf('='), k = x.slice(0, i), a = acctBy(x.slice(i + 1)); if (a && U.f) { if (k === 'acct') U.f.atype = a.type; else U.f.ttype = a.type; } return _pickAcctV27(x); };
+/* v29：收到花紅／公司還款／美睫收入 → 即刻提你放入預留 */
+var SRC_FUND_DEF = { '花紅': ['loan100kb'], '公司報銷': ['carlic', 'loan100k'], '美睫收入': ['loan100k'] };
+var LASH_KEEP = 3000; // 美睫每月頭 $3,000 留作生活，多過嘅部分先放去還貸款
+var V29_FROM = '2026-12-09'; // 之前嘅收入唔再提
+function srcFunds(cat) { var m = S.fundSrc || SRC_FUND_DEF; return (m[cat] || []).map(fundById).filter(function (fd) { return fd && fd.acct && (+fd.target || 0) - fundSaved(fd) > 0.005; }); }
+function srcUsed(r) { var s = 0; S.records.forEach(function (x) { if (x.srcRec === r.id && x.type === 'trf') s += x.amt; }); return r2(s); }
+function srcAvail(r) {
+  if (r.cat !== '美睫收入') return r2(Math.max(0, r.amt - srcUsed(r)));
+  var mk = mkOf(r.date), tot = 0, used = 0;
+  S.records.forEach(function (x) {
+    if (x.type === 'inc' && x.cat === '美睫收入' && mkOf(x.date) === mk) tot += x.amt;
+    if (x.type === 'trf' && x.srcRec && mkOf(x.date) === mk) { var o = S.records.filter(function (y) { return y.id === x.srcRec; })[0]; if (o && o.cat === '美睫收入') used += x.amt; }
+  });
+  return r2(Math.max(0, Math.min(r.amt - srcUsed(r), tot - LASH_KEEP - used)));
+}
+function lashLatest(r) { // 美睫：每個月只問最後一筆（多過 $3,000 嘅部分係成個月計）
+  if (r.cat !== '美睫收入') return true;
+  return !S.records.some(function (x) { return x !== r && x.type === 'inc' && x.cat === '美睫收入' && mkOf(x.date) === mkOf(r.date) && (x.date > r.date || (x.date === r.date && x.id > r.id)); });
+}
+function srcPending() {
+  return S.records.filter(function (r) { return r.type === 'inc' && r.date >= V29_FROM && !r.fundAsk && (S.fundSrc || SRC_FUND_DEF)[r.cat] && lashLatest(r) && srcAvail(r) > 0.005 && srcFunds(r.cat).length; });
+}
+function srcTotal(r) { var p = srcPlan(r), t = 0; Object.keys(p).forEach(function (k) { t += evalAmt(p[k]); }); return r2(t); }
+function srcPlan(r) { var left = srcAvail(r), out = {}; srcFunds(r.cat).forEach(function (fd) { var need = r2(Math.max(0, (+fd.target || 0) - fundSaved(fd))), a = r2(Math.min(need, left)); out[fd.id] = a > 0 ? String(a) : ''; left = r2(left - a); }); return out; }
+SHEETS.v29src = function () {
+  var s = U.sheet, r = S.records.filter(function (x) { return x.id === s.id; })[0]; if (!r) return ['放入預留', '<p class="t2">搵唔到呢筆記錄</p>'];
+  var av = srcAvail(r), fs = srcFunds(r.cat), tot = 0;
+  var h = '<p class="t2">收到 ' + esc(r.cat) + ' ' + fmt(r.amt) + '（' + md(r.date) + '，入咗 ' + esc(r.acct) + '）。' + (r.cat === '美睫收入' ? '今個月美睫頭 ' + fmt(LASH_KEEP) + ' 留作生活，多過嘅 ' + fmt(av) + ' 可以放去還貸款。' : '可以放 ' + fmt(av) + ' 入預留。') + '</p>';
+  fs.forEach(function (fd) { var need = r2(Math.max(0, (+fd.target || 0) - fundSaved(fd))), v = s.a[fd.id] || ''; tot += evalAmt(v);
+    h += '<label class="t2">' + esc(fd.name) + '（仲差 ' + fmt(need) + (fd.due ? ' · ' + fd.due + ' 要用' : '') + '）<input class="in" type="number" inputmode="decimal" value="' + esc(v) + '" data-f="sheet.a.' + fd.id + '"></label>'; });
+  h += '<p class="t3">已經按次序幫你分好，可以改。會記做轉賬：' + esc(r.acct) + ' → 預留帳戶（唔計支出）。' + (r.cat === '花紅' ? '花紅放完仲有剩，記得轉去緊急儲備。' : '') + '</p>';
+  h += '<button type="button" class="btn big" data-a="v29Save">放入預留</button><button type="button" class="btn ghost big" data-a="v29Skip">今次唔放</button>';
+  return ['放入預留', h];
+};
+A.v29Open = function (id) { var r = S.records.filter(function (x) { return x.id === +id; })[0]; if (!r) return; openSheet('v29src', { id: r.id, a: srcPlan(r) }); };
+A.v29Save = function () {
+  var s = U.sheet, r = S.records.filter(function (x) { return x.id === s.id; })[0]; if (!r) return;
+  var av = srcAvail(r), tot = 0, n = 0, rows = [];
+  srcFunds(r.cat).forEach(function (fd) { var a = evalAmt(s.a[fd.id]); if (a > 0) { rows.push([fd, a]); tot += a; } });
+  if (!rows.length) return toast('請填金額，或者撳「今次唔放」');
+  if (tot > av + 0.005) return toast('合共 ' + fmt(tot) + '，多過可以放嘅 ' + fmt(av));
+  rows.forEach(function (x) { S.records.push({ id: nid(), date: today(), type: 'trf', amt: r2(x[1]), acct: r.acct, to: x[0].acct, kind: '存入獨立帳戶', note: '預留：' + x[0].name + '（' + r.cat + '）', fund: x[0].id, src: 'fund', srcRec: r.id }); n++; });
+  if (srcAvail(r) <= 0.005 || r.cat !== '美睫收入') r.fundAsk = 'done';
+  save(); U.sheet = null; toast('已放 ' + fmt(tot) + ' 入 ' + n + ' 個預留');
+};
+A.v29Skip = function () { var r = S.records.filter(function (x) { return x.id === U.sheet.id; })[0]; if (r) r.fundAsk = 'skip'; save(); U.sheet = null; render(); };
+// 記低收入之後即刻問
+var _saveFormV29 = saveForm;
+saveForm = function () {
+  var f = U.f; if (!f) return _saveFormV29();
+  var isNew = !f.id, id = f.id || S.nextId, cat = f.cat, typ = f.type;
+  _saveFormV29(); if (U.f || !isNew || typ !== 'inc') return;
+  var r = S.records.filter(function (x) { return x.id === id; })[0];
+  if (r && !r.fundAsk && (S.fundSrc || SRC_FUND_DEF)[cat] && srcAvail(r) > 0.005 && srcFunds(cat).length) A.v29Open(r.id);
+};
+// 今日要做：未放嘅提醒
+var _todosV29 = todos;
+todos = function () {
+  var t = _todosV29();
+  srcPending().forEach(function (r) { t.unshift(['收到 ' + r.cat + ' ' + fmt(r.amt) + '：放入預留', md(r.date) + ' · 放 ' + fmt(srcTotal(r)) + ' 去 ' + srcFunds(r.cat).map(function (fd) { return fd.name; }).join('、'), '放', 'v29:' + r.id, true]); });
+  return t;
+};
+var _todoV29 = A.todo;
+A.todo = function (x) { if (String(x).indexOf('v29:') === 0) return A.v29Open(x.slice(4)); return _todoV29(x); };
 render();
