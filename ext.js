@@ -71,7 +71,7 @@ viewSearch = function () {
   var h = header('搜尋記錄', 'more') + '<div class="pad"><input class="in" type="search" placeholder="商戶、備註、人名、分類、帳戶或者金額" value="' + esc(U.q) + '" data-f="q" data-live="1" aria-label="搜尋記錄">';
   var q = U.q.trim().toLowerCase();
   if (!q) return h + '<p class="t2 center">打字就會搵</p></div>';
-  var list = sortRecs(S.records.filter(function (r) { return [r.note, r.who, zh(r.cat || ''), r.sub, r.acct, r.to, r.kind, String(r.amt), r.date].join(' ').toLowerCase().indexOf(q) >= 0; }));
+  var list = sortRecs(S.records.filter(function (r) { return [r.note, r.mer, r.who, zh(r.cat || ''), r.sub, r.acct, r.to, r.kind, String(r.amt), r.date].join(' ').toLowerCase().indexOf(q) >= 0; }));
   var tot = list.reduce(function (s, r) { return s + (r.type === 'exp' ? r.amt : 0); }, 0);
   var head = '';
   var exact = whoList().filter(function (n) { return n.toLowerCase() === q; })[0];
@@ -1004,4 +1004,48 @@ A.v24Cat = function () { openSheet('v24cat', { cat: '', sub: '', grp: '', ncat: 
 var _viewMoreV24 = viewMore;
 viewMore = function () { var h = _viewMoreV24(), mark = '<span class="grpt">設定</span><section class="card list">', at = h.indexOf(mark); if (at < 0) return h; at += mark.length;
   return h.slice(0, at) + '<button type="button" class="mrowi tap" data-a="v24Cat" data-x="">' + ic(54, 44) + '<span class="grow"><span class="t1s">分類</span><span class="t3">睇晒所有分類、自己加大分類或者小分類</span></span><span class="chev">›</span></button>' + h.slice(at); };
+render();
+
+/* ===================== v25：記賬｜投資 旁邊加搜尋 ===================== */
+(function () { var st = document.createElement('style'); st.textContent = '.swap .srch{display:flex;align-items:center;justify-content:center;padding:7px 10px;min-width:38px}.swap .srch svg{display:block}'; document.head.appendChild(st); })();
+var _swapBarV25 = swapBar;
+swapBar = function (cur) {
+  var h = _swapBarV25(cur), i = h.lastIndexOf('</div>');
+  var b = '<button type="button" class="srch" data-a="v25Search" aria-label="搜尋記錄"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg></button>';
+  return i < 0 ? h + b : h.slice(0, i) + b + h.slice(i);
+};
+A.v25Search = function () { U.searchFrom = U.tab === 'search' ? (U.searchFrom || 'home') : U.tab; A.tab('search'); setTimeout(function () { var el = document.querySelector('[data-f="q"]'); if (el) el.focus(); }, 60); };
+var _viewSearchV25 = viewSearch;
+viewSearch = function () {
+  // 金額可以打 $1,000、1000 或者 1,000.00
+  var raw = U.q, q = String(raw || '').trim(), num = q.replace(/[$,\s]/g, ''); if (/^\d+(\.\d+)?$/.test(num)) num = String(parseFloat(num));
+  var h;
+  if (/^\d+(\.\d+)?$/.test(num) && num !== q) { U.q = num; h = _viewSearchV25(); U.q = raw; h = h.replace('value="' + esc(num) + '"', 'value="' + esc(raw) + '"'); }
+  else h = _viewSearchV25();
+  var back = U.searchFrom || 'more';
+  if (back !== 'more') h = h.replace('data-x="more">‹ 更多', 'data-x="' + back + '">‹ 返回');
+  return h;
+};
+render();
+
+/* ===================== v26：撳帳戶睇晒佢嘅記錄 ===================== */
+SHEETS.v26acct = function () {
+  var s = U.sheet, a = acctBy(s.name); if (!a) return ['帳戶', ''];
+  var mk = s.mk || mkOf(today()), all = S.records.filter(function (r) { return r.acct === a.name || r.to === a.name; });
+  var rs = sortRecs(all.filter(function (r) { return mkOf(r.date) === mk; })), inn = 0, out = 0;
+  rs.forEach(function (r) { var sg = r.type === 'exp' && r.acct === a.name ? -r.amt : r.type === 'inc' && r.acct === a.name ? r.amt : r.type === 'adj' ? r.amt : r.type === 'trf' ? (r.to === a.name ? r.amt : -r.amt) : 0; if (sg > 0) inn += sg; else out -= sg; });
+  var b = a.openDate ? bal(a.name) : null, isCard = a.type === 'card';
+  var h = '<section class="card"><div class="kv"><span>' + (isCard ? '而家欠' : '而家結餘') + '</span><b class="' + (b < 0 ? 'neg' : '') + '">' + (b == null ? '未設開始銀碼' : fmt(isCard ? -b : b)) + '</b></div>' +
+    '<div class="btns"><button type="button" class="btn soft pillb" data-a="sheet" data-x="recon:' + esc(a.name) + '">對數</button><button type="button" class="btn soft pillb" data-a="p3Tick" data-x="' + esc(a.name) + '">逐筆</button><button type="button" class="btn ghost pillb" data-a="sheet" data-x="acct:' + esc(a.name) + '">帳戶設定</button></div></section>';
+  h += '<div class="mnav out"><button type="button" class="nav" data-a="v26M" data-x="-1" aria-label="上個月">‹</button><b>' + mlabel(mk) + '</b><button type="button" class="nav" data-a="v26M" data-x="1" aria-label="下個月">›</button></div>';
+  h += '<section class="card"><div class="hd"><h3>' + rs.length + ' 筆</h3><span class="t3">入 ' + fmt(inn) + ' · 出 ' + fmt(out) + '</span></div>' +
+    (rs.length ? rs.map(function (r) { return recRow(r, true).replace('data-a="editRec"', 'data-a="v26Edit"'); }).join('') : '<p class="t3">呢個月冇記錄</p>') + '</section>';
+  h += '<p class="t3 center">呢個帳戶合共 ' + all.length + ' 筆記錄 · 用左右箭咀轉月份</p>';
+  return [a.name, h];
+};
+A.v26Acct = function (n) { openSheet('v26acct', { name: n, mk: mkOf(today()) }); };
+A.v26M = function (x) { U.sheet.mk = addM(U.sheet.mk || mkOf(today()), +x); render(); };
+A.v26Edit = function (id) { var keep = { name: U.sheet.name, mk: U.sheet.mk }; U.sheet = null; A.editRec(id); if (U.f) U.f.after = function () { openSheet('v26acct', keep); }; };
+var _viewAcctV26 = viewAcct;
+viewAcct = function () { return _viewAcctV26().replace(/data-a="sheet" data-x="acct:([^"]*)"/g, 'data-a="v26Acct" data-x="$1"').replace('<button type="button" class="btn soft big" data-a="sheet" data-x="acctNew">', '<p class="t3 center">撳帳戶名睇晒佢嘅記錄</p><button type="button" class="btn soft big" data-a="sheet" data-x="acctNew">'); };
 render();
